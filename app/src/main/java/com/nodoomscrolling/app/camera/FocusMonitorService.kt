@@ -18,11 +18,14 @@ import androidx.lifecycle.lifecycleScope
 import com.nodoomscrolling.app.MainActivity
 import com.nodoomscrolling.app.R
 import com.nodoomscrolling.app.ai.FocusCheckResult
+import com.nodoomscrolling.app.ai.FocusClassifier
 import com.nodoomscrolling.app.ai.FocusClassifierProvider
 import com.nodoomscrolling.app.ai.FocusDebounceProcessor
 import com.nodoomscrolling.app.ai.FocusFrameSample
 import com.nodoomscrolling.app.ai.FocusStatus
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
@@ -33,8 +36,10 @@ import kotlinx.coroutines.launch
 class FocusMonitorService : LifecycleService() {
 
     private var cameraMonitor: CameraXFocusMonitor? = null
+    private var activeSamplingIntervalMs: Long? = null
     private val debounceProcessor = FocusDebounceProcessor()
-    private val classifier by lazy { FocusClassifierProvider.create() }
+    private var classifier: FocusClassifier? = null
+    private var activeFrameJob: Job? = null
     private var isStartedInForeground = false
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -80,11 +85,22 @@ class FocusMonitorService : LifecycleService() {
             isStartedInForeground = true
         }
 
-        if (cameraMonitor != null) {
+        if (cameraMonitor != null && activeSamplingIntervalMs == intervalMs) {
             return
         }
 
+        // Cleanly tear down any previous monitor if restarting with a new interval.
+        cameraMonitor?.stopMonitoring()
+        cameraMonitor = null
+        activeFrameJob?.cancel()
+        activeFrameJob = null
+
+        if (classifier == null) {
+            classifier = FocusClassifierProvider.create()
+        }
+
         debounceProcessor.reset()
+        activeSamplingIntervalMs = intervalMs
         FocusMonitorBridge.setMonitoring(true)
         FocusMonitorBridge.setStatusMessage("Monitoring active • Waiting for first check")
 
@@ -101,9 +117,17 @@ class FocusMonitorService : LifecycleService() {
     }
 
     private fun handleSampledFrame(sample: FocusFrameSample) {
-        lifecycleScope.launch(Dispatchers.Default) {
+        val currentClassifier = classifier ?: run {
+            sample.release()
+            return
+        }
+
+        activeFrameJob?.cancel()
+        activeFrameJob = lifecycleScope.launch(Dispatchers.Default) {
             val result = try {
-                classifier.classify(sample)
+                currentClassifier.classify(sample)
+            } catch (cancel: CancellationException) {
+                throw cancel
             } catch (ex: Exception) {
                 FocusCheckResult(
                     status = FocusStatus.UNCERTAIN,
@@ -111,6 +135,9 @@ class FocusMonitorService : LifecycleService() {
                     reason = "Classifier error: ${ex.message ?: "unknown"}",
                     timestampMs = sample.timestampMs,
                 )
+            } finally {
+                // Immediately zero and discard ephemeral in-memory pixel bytes.
+                sample.release()
             }
 
             FocusMonitorBridge.emitCheckResult(result)
@@ -180,9 +207,7 @@ class FocusMonitorService : LifecycleService() {
     }
 
     private fun stopMonitoringAndSelf() {
-        cameraMonitor?.stopMonitoring()
-        cameraMonitor = null
-        debounceProcessor.reset()
+        releaseResources()
         FocusMonitorBridge.reset()
         if (isStartedInForeground) {
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
@@ -192,11 +217,20 @@ class FocusMonitorService : LifecycleService() {
     }
 
     override fun onDestroy() {
-        cameraMonitor?.stopMonitoring()
-        cameraMonitor = null
-        debounceProcessor.reset()
+        releaseResources()
         FocusMonitorBridge.setMonitoring(false)
         super.onDestroy()
+    }
+
+    private fun releaseResources() {
+        activeFrameJob?.cancel()
+        activeFrameJob = null
+        cameraMonitor?.stopMonitoring()
+        cameraMonitor = null
+        activeSamplingIntervalMs = null
+        classifier?.close()
+        classifier = null
+        debounceProcessor.reset()
     }
 
     companion object {
