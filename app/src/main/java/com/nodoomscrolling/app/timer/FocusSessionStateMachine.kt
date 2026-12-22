@@ -30,6 +30,7 @@ class FocusSessionStateMachine(
             SessionState.RUNNING_FOCUSED -> when (event) {
                 SessionEvent.DistractionDetected -> SessionState.GRACE_PERIOD
                 SessionEvent.TimerCompleted -> SessionState.COMPLETED
+                SessionEvent.EmergencyExit,
                 SessionEvent.Reset -> SessionState.IDLE
                 else -> current
             }
@@ -38,12 +39,14 @@ class FocusSessionStateMachine(
                 SessionEvent.FocusRestored -> SessionState.RUNNING_FOCUSED
                 SessionEvent.GracePeriodExpired -> SessionState.PAUSED_DISTRACTED
                 SessionEvent.TimerCompleted -> SessionState.COMPLETED
+                SessionEvent.EmergencyExit,
                 SessionEvent.Reset -> SessionState.IDLE
                 else -> current
             }
 
             SessionState.PAUSED_DISTRACTED -> when (event) {
                 SessionEvent.FocusRestored -> SessionState.RUNNING_FOCUSED
+                SessionEvent.EmergencyExit,
                 SessionEvent.Reset -> SessionState.IDLE
                 else -> current
             }
