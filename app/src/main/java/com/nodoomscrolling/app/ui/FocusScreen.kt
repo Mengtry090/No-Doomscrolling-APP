@@ -16,7 +16,11 @@ import com.nodoomscrolling.app.timer.SessionState
 fun FocusScreen(
     uiState: FocusUiState,
     onSelectDurationMinutes: (Int) -> Unit,
+    onToggleCameraMonitoring: (Boolean) -> Unit,
+    onSelectAiCheckIntervalSeconds: (Int) -> Unit,
     onToggleShortFormFeedBlocking: (Boolean) -> Unit,
+    onToggleBlockedPackage: (String, Boolean) -> Unit,
+    onRefreshInstalledApps: () -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
     onRequestCameraPermission: () -> Unit,
     onStartSession: () -> Unit,
@@ -27,6 +31,8 @@ fun FocusScreen(
     modifier: Modifier = Modifier,
 ) {
     var showDisclosure by remember { mutableStateOf(false) }
+    var showBlockedAppsSheet by remember { mutableStateOf(false) }
+    var showHistorySheet by remember { mutableStateOf(false) }
 
     if (showDisclosure) {
         AccessibilityDisclosureDialog(
@@ -35,6 +41,22 @@ fun FocusScreen(
                 onOpenAccessibilitySettings()
             },
             onDismiss = { showDisclosure = false },
+        )
+    }
+
+    if (showBlockedAppsSheet) {
+        BlockedAppsSheet(
+            installedApps = uiState.installedApps,
+            blockedPackages = uiState.blockedPackages,
+            onTogglePackage = onToggleBlockedPackage,
+            onDismiss = { showBlockedAppsSheet = false },
+        )
+    }
+
+    if (showHistorySheet) {
+        SessionHistorySheet(
+            sessions = uiState.recentSessions,
+            onDismiss = { showHistorySheet = false },
         )
     }
 
@@ -76,9 +98,19 @@ fun FocusScreen(
                     blockedAppCount = uiState.blockedAppCount,
                     isBlockerEnabled = uiState.isBlockerEnabled,
                     isCameraPermissionGranted = uiState.isCameraPermissionGranted,
+                    cameraMonitoringEnabled = uiState.cameraMonitoringEnabled,
+                    aiCheckIntervalSeconds = uiState.aiCheckIntervalSeconds,
                     shortFormFeedBlockingEnabled = uiState.shortFormFeedBlockingEnabled,
+                    recentSessions = uiState.recentSessions,
                     onSelectDurationMinutes = onSelectDurationMinutes,
+                    onToggleCameraMonitoring = onToggleCameraMonitoring,
+                    onSelectAiCheckIntervalSeconds = onSelectAiCheckIntervalSeconds,
                     onToggleShortFormFeedBlocking = onToggleShortFormFeedBlocking,
+                    onOpenBlockedApps = {
+                        onRefreshInstalledApps()
+                        showBlockedAppsSheet = true
+                    },
+                    onOpenHistory = { showHistorySheet = true },
                     onRequestAccessibilitySettings = { showDisclosure = true },
                     onRequestCameraPermission = onRequestCameraPermission,
                     onStartSession = onStartSession,

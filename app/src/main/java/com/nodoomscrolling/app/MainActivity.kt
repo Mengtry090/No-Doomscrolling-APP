@@ -13,9 +13,11 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import com.nodoomscrolling.app.blocker.AccessibilityPermissionHelper
 import com.nodoomscrolling.app.blocker.DefaultBlockerController
+import com.nodoomscrolling.app.camera.FocusMonitorBridge
 import com.nodoomscrolling.app.camera.FocusMonitorService
 import com.nodoomscrolling.app.data.FocusDatabase
 import com.nodoomscrolling.app.data.FocusSessionRepository
+import com.nodoomscrolling.app.data.InstalledAppsProvider
 import com.nodoomscrolling.app.data.UserPreferencesDataStore
 import com.nodoomscrolling.app.timer.SessionState
 import com.nodoomscrolling.app.ui.FocusScreen
@@ -30,6 +32,7 @@ class MainActivity : ComponentActivity() {
             blockerController = DefaultBlockerController(appContext),
             preferences = UserPreferencesDataStore(appContext),
             sessionRepository = FocusSessionRepository(database.focusSessionDao()),
+            installedAppsProvider = InstalledAppsProvider(appContext),
         )
     }
 
@@ -60,14 +63,26 @@ class MainActivity : ComponentActivity() {
                 FocusScreen(
                     uiState = uiState,
                     onSelectDurationMinutes = viewModel::selectDurationMinutes,
+                    onToggleCameraMonitoring = viewModel::setCameraMonitoringEnabled,
+                    onSelectAiCheckIntervalSeconds = viewModel::setAiCheckIntervalSeconds,
                     onToggleShortFormFeedBlocking = viewModel::setShortFormFeedBlockingEnabled,
+                    onToggleBlockedPackage = viewModel::toggleBlockedPackage,
+                    onRefreshInstalledApps = viewModel::loadInstalledApps,
                     onOpenAccessibilitySettings = {
                         AccessibilityPermissionHelper.openAccessibilitySettings(this)
                     },
                     onRequestCameraPermission = ::requestCameraPermissions,
                     onStartSession = {
                         viewModel.startSession()
-                        FocusMonitorService.startFromForeground(this)
+                        if (uiState.cameraMonitoringEnabled) {
+                            FocusMonitorService.startFromForeground(
+                                context = this,
+                                samplingIntervalMs = uiState.aiCheckIntervalSeconds * 1_000L,
+                            )
+                        } else {
+                            FocusMonitorService.stop(this)
+                            FocusMonitorBridge.setStatusMessage("Camera off • Timer-only mode")
+                        }
                     },
                     onSimulateDistracted = viewModel::simulateDistracted,
                     onSimulateFocused = viewModel::simulateFocused,

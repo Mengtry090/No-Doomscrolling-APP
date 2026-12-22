@@ -8,6 +8,8 @@ import com.nodoomscrolling.app.blocker.BlockerSessionBridge
 import com.nodoomscrolling.app.camera.FocusMonitorBridge
 import com.nodoomscrolling.app.data.FocusSessionEntity
 import com.nodoomscrolling.app.data.FocusSessionRepository
+import com.nodoomscrolling.app.data.InstalledAppInfo
+import com.nodoomscrolling.app.data.InstalledAppsProvider
 import com.nodoomscrolling.app.data.PauseLogEntity
 import com.nodoomscrolling.app.data.UserPreferencesDataStore
 import com.nodoomscrolling.app.timer.FocusTimerEngine
@@ -27,7 +29,11 @@ data class FocusUiState(
     val selectedDurationMinutes: Int = 25,
     val gracePeriodSeconds: Int = 10,
     val blockedPackages: Set<String> = UserPreferencesDataStore.DEFAULT_BLOCKED_PACKAGES,
+    val installedApps: List<InstalledAppInfo> = emptyList(),
     val shortFormFeedBlockingEnabled: Boolean = true,
+    val cameraMonitoringEnabled: Boolean = true,
+    val aiCheckIntervalSeconds: Int = UserPreferencesDataStore.DEFAULT_AI_CHECK_INTERVAL_SECONDS,
+    val recentSessions: List<FocusSessionEntity> = emptyList(),
     val isBlockerEnabled: Boolean = false,
     val isCameraPermissionGranted: Boolean = false,
     val isCameraMonitoring: Boolean = false,
@@ -41,6 +47,7 @@ class FocusViewModel(
     private val blockerController: BlockerController,
     private val preferences: UserPreferencesDataStore,
     private val sessionRepository: FocusSessionRepository,
+    private val installedAppsProvider: InstalledAppsProvider? = null,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(FocusUiState())
@@ -58,8 +65,10 @@ class FocusViewModel(
 
     init {
         observePreferences()
+        observeSessions()
         observeTimer()
         observeCameraMonitor()
+        loadInstalledApps()
     }
 
     private fun observePreferences() {
@@ -86,6 +95,24 @@ class FocusViewModel(
         viewModelScope.launch {
             preferences.shortFormFeedBlockingEnabled.collect { enabled ->
                 _uiState.update { it.copy(shortFormFeedBlockingEnabled = enabled) }
+            }
+        }
+        viewModelScope.launch {
+            preferences.cameraMonitoringEnabled.collect { enabled ->
+                _uiState.update { it.copy(cameraMonitoringEnabled = enabled) }
+            }
+        }
+        viewModelScope.launch {
+            preferences.aiCheckIntervalSeconds.collect { seconds ->
+                _uiState.update { it.copy(aiCheckIntervalSeconds = seconds) }
+            }
+        }
+    }
+
+    private fun observeSessions() {
+        viewModelScope.launch {
+            sessionRepository.observeSessions().collect { sessions ->
+                _uiState.update { it.copy(recentSessions = sessions) }
             }
         }
     }
@@ -120,6 +147,14 @@ class FocusViewModel(
         }
     }
 
+    fun loadInstalledApps() {
+        val provider = installedAppsProvider ?: return
+        viewModelScope.launch {
+            val apps = runCatching { provider.loadLaunchableApps() }.getOrDefault(emptyList())
+            _uiState.update { it.copy(installedApps = apps) }
+        }
+    }
+
     fun refreshBlockerPermission(enabled: Boolean = blockerController.hasRequiredPermissions()) {
         _uiState.update { it.copy(isBlockerEnabled = enabled) }
     }
@@ -140,6 +175,37 @@ class FocusViewModel(
         _uiState.update { it.copy(shortFormFeedBlockingEnabled = enabled) }
         viewModelScope.launch {
             preferences.setShortFormFeedBlockingEnabled(enabled)
+        }
+    }
+
+    fun setCameraMonitoringEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(cameraMonitoringEnabled = enabled) }
+        viewModelScope.launch {
+            preferences.setCameraMonitoringEnabled(enabled)
+        }
+    }
+
+    fun setAiCheckIntervalSeconds(seconds: Int) {
+        val sanitized = if (seconds in UserPreferencesDataStore.SUPPORTED_CHECK_INTERVALS_SECONDS) {
+            seconds
+        } else {
+            UserPreferencesDataStore.DEFAULT_AI_CHECK_INTERVAL_SECONDS
+        }
+        _uiState.update { it.copy(aiCheckIntervalSeconds = sanitized) }
+        viewModelScope.launch {
+            preferences.setAiCheckIntervalSeconds(sanitized)
+        }
+    }
+
+    fun toggleBlockedPackage(packageName: String, blocked: Boolean) {
+        val updated = if (blocked) {
+            _uiState.value.blockedPackages + packageName
+        } else {
+            _uiState.value.blockedPackages - packageName
+        }
+        _uiState.update { it.copy(blockedPackages = updated) }
+        viewModelScope.launch {
+            preferences.setBlockedPackages(updated)
         }
     }
 
@@ -206,6 +272,7 @@ class FocusViewModel(
         private val blockerController: BlockerController,
         private val preferences: UserPreferencesDataStore,
         private val sessionRepository: FocusSessionRepository,
+        private val installedAppsProvider: InstalledAppsProvider? = null,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -214,6 +281,7 @@ class FocusViewModel(
                     blockerController = blockerController,
                     preferences = preferences,
                     sessionRepository = sessionRepository,
+                    installedAppsProvider = installedAppsProvider,
                 ) as T
             }
             throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
