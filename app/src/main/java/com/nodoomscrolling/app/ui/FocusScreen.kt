@@ -18,6 +18,7 @@ fun FocusScreen(
     onSelectDurationMinutes: (Int) -> Unit,
     onToggleShortFormFeedBlocking: (Boolean) -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
+    onRequestCameraPermission: () -> Unit,
     onStartSession: () -> Unit,
     onSimulateDistracted: () -> Unit,
     onSimulateFocused: () -> Unit,
@@ -60,6 +61,8 @@ fun FocusScreen(
                 snapshot.state == SessionState.PAUSED_DISTRACTED -> {
                 ActiveSessionScreen(
                     snapshot = snapshot,
+                    isCameraMonitoring = uiState.isCameraMonitoring,
+                    aiMonitorStatus = uiState.aiMonitorStatus,
                     onSimulateDistracted = onSimulateDistracted,
                     onSimulateFocused = onSimulateFocused,
                     onEmergencyExit = onEmergencyExit,
@@ -72,10 +75,12 @@ fun FocusScreen(
                     selectedDurationMinutes = uiState.selectedDurationMinutes,
                     blockedAppCount = uiState.blockedAppCount,
                     isBlockerEnabled = uiState.isBlockerEnabled,
+                    isCameraPermissionGranted = uiState.isCameraPermissionGranted,
                     shortFormFeedBlockingEnabled = uiState.shortFormFeedBlockingEnabled,
                     onSelectDurationMinutes = onSelectDurationMinutes,
                     onToggleShortFormFeedBlocking = onToggleShortFormFeedBlocking,
                     onRequestAccessibilitySettings = { showDisclosure = true },
+                    onRequestCameraPermission = onRequestCameraPermission,
                     onStartSession = onStartSession,
                     modifier = contentModifier,
                 )

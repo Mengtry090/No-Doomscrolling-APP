@@ -5,12 +5,14 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.nodoomscrolling.app.blocker.BlockerController
 import com.nodoomscrolling.app.blocker.BlockerSessionBridge
+import com.nodoomscrolling.app.camera.FocusMonitorBridge
 import com.nodoomscrolling.app.data.FocusSessionEntity
 import com.nodoomscrolling.app.data.FocusSessionRepository
 import com.nodoomscrolling.app.data.PauseLogEntity
 import com.nodoomscrolling.app.data.UserPreferencesDataStore
 import com.nodoomscrolling.app.timer.FocusTimerEngine
 import com.nodoomscrolling.app.timer.FocusTimerSnapshot
+import com.nodoomscrolling.app.timer.SessionEvent
 import com.nodoomscrolling.app.timer.SessionState
 import com.nodoomscrolling.app.timer.SessionSummary
 import com.nodoomscrolling.app.timer.TimerBlockerSink
@@ -27,6 +29,9 @@ data class FocusUiState(
     val blockedPackages: Set<String> = UserPreferencesDataStore.DEFAULT_BLOCKED_PACKAGES,
     val shortFormFeedBlockingEnabled: Boolean = true,
     val isBlockerEnabled: Boolean = false,
+    val isCameraPermissionGranted: Boolean = false,
+    val isCameraMonitoring: Boolean = false,
+    val aiMonitorStatus: String = "Camera monitoring idle",
     val timer: FocusTimerSnapshot = FocusTimerSnapshot(),
 ) {
     val blockedAppCount: Int get() = blockedPackages.size
@@ -54,6 +59,7 @@ class FocusViewModel(
     init {
         observePreferences()
         observeTimer()
+        observeCameraMonitor()
     }
 
     private fun observePreferences() {
@@ -92,8 +98,34 @@ class FocusViewModel(
         }
     }
 
+    private fun observeCameraMonitor() {
+        viewModelScope.launch {
+            FocusMonitorBridge.isMonitoring.collect { active ->
+                _uiState.update { it.copy(isCameraMonitoring = active) }
+            }
+        }
+        viewModelScope.launch {
+            FocusMonitorBridge.statusMessage.collect { status ->
+                _uiState.update { it.copy(aiMonitorStatus = status) }
+            }
+        }
+        viewModelScope.launch {
+            FocusMonitorBridge.sessionEvents.collect { event ->
+                when (event) {
+                    SessionEvent.DistractionDetected -> timerEngine.onDistractionDetected()
+                    SessionEvent.FocusRestored -> timerEngine.onFocusRestored()
+                    else -> Unit
+                }
+            }
+        }
+    }
+
     fun refreshBlockerPermission(enabled: Boolean = blockerController.hasRequiredPermissions()) {
         _uiState.update { it.copy(isBlockerEnabled = enabled) }
+    }
+
+    fun refreshCameraPermission(granted: Boolean) {
+        _uiState.update { it.copy(isCameraPermissionGranted = granted) }
     }
 
     fun selectDurationMinutes(minutes: Int) {
