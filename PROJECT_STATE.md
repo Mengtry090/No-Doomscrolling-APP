@@ -4,10 +4,10 @@
 
 ## Current Status
 
-- **Phase:** CameraX `1.6.2` foreground monitoring service, AI classification contract, debounce engine, and runtime camera permission flow implemented (ready for Step 5: plug in real on-device or cloud vision LLM classifier)
-- **Active Branch:** `feat/camera-ai-monitor` (branched from `origin/feat/timer-and-ui`; note PR #2 merged into `origin/feat/repo-bootstrap`)
+- **Phase:** On-device ML Kit Face Detection `FocusClassifier` implemented, wired as default, and hardened with clean lifecycle/buffer cleanup (ready for Step 6: on-device threshold tuning, optional sampling interval UI, and session analytics/polish)
+- **Active Branch:** `feat/mlkit-focus-classifier` (branched from `origin/feat/repo-bootstrap` after PR #3 `feat/camera-ai-monitor` merged)
 - **Last Updated:** 2026-12-22
-- **Last Agent:** Camera & AI Monitor Agent
+- **Last Agent:** ML Kit Focus Classifier Agent
 
 ## Completed Items
 
@@ -28,39 +28,41 @@
 - [x] Built dark Material 3 `HomeSetupScreen`, `ActiveSessionScreen`, `SessionSummaryScreen`, and `FocusViewModel`.
 
 ### CameraX Monitoring & AI Debounce Pipeline (`feat/camera-ai-monitor`)
-- [x] **Manifest, dependencies & strings:**
-  - Added `androidx-lifecycle-service` (`2.9.4`, reusing `lifecycleRuntimeKtx`) to `gradle/libs.versions.toml` and `app/build.gradle.kts`.
-  - Added `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_CAMERA`, and `POST_NOTIFICATIONS` permissions alongside `CAMERA` in `app/src/main/AndroidManifest.xml`.
-  - Declared `.camera.FocusMonitorService` with `android:exported="false"` and `android:foregroundServiceType="camera"`.
-  - Added monitoring notification and camera privacy strings in `app/src/main/res/values/strings.xml`.
-- [x] **AI contract & debounce engine (`ai/`):**
-  - Added `ai/FocusCheckModels.kt` defining `FocusStatus` (`FOCUSED`, `DISTRACTED`, `UNCERTAIN`), `FocusCheckResult`, privacy-safe in-memory `FocusFrameSample`, and `FocusClassifier`.
-  - Added `ai/StubFocusClassifier.kt` (`StubFocusClassifier` + pluggable `FocusClassifierProvider` factory for Step 5).
-  - Added `ai/FocusDebounceProcessor.kt`: emits `SessionEvent.DistractionDetected` after 2 consecutive `DISTRACTED` results (`>= 0.6f`), emits `SessionEvent.FocusRestored` after 1 `FOCUSED` result (`>= 0.7f`), and treats `UNCERTAIN` / low-confidence results as neutral.
-- [x] **CameraX `1.6.2` sampling pipeline & foreground service (`camera/`):**
-  - Added `camera/FocusMonitorBridge.kt` (`StateFlow`/`SharedFlow` bridge for monitoring state, last result, status text, and debounced `SessionEvent`s).
-  - Added `camera/CameraFrameAnalyzer.kt` throttling to 1 frame every 15s (configurable) strictly in-memory, always closing every `ImageProxy` inside `finally`.
-  - Added `camera/CameraXFocusMonitor.kt` binding front camera (`DEFAULT_FRONT_CAMERA` with back fallback) + `ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST`.
-  - Added `camera/FocusMonitorService.kt` (`LifecycleService`) calling `ServiceCompat.startForeground` with `FOREGROUND_SERVICE_TYPE_CAMERA`, ongoing status notification (`"Monitoring active • Focused"` etc.), and immediate camera release on stop/destroy. Uses `context.stopService(...)` when stopping so it never spins up when permission was denied.
-- [x] **UI & lifecycle wiring (`ui/` & `MainActivity.kt`):**
-  - Updated `ui/FocusViewModel.kt` to observe `FocusMonitorBridge` and route debounced `SessionEvent.DistractionDetected` / `SessionEvent.FocusRestored` into `FocusTimerEngine`.
-  - Updated `ui/HomeSetupScreen.kt` with runtime `CAMERA` permission status row, privacy notice ("No video or images are ever saved, cached, or logged to disk"), and graceful timer-only fallback if denied.
-  - Updated `ui/ActiveSessionScreen.kt` to show the live AI status message and moved manual **AI Distracted** / **AI Focused** buttons behind a collapsible **Show/Hide** toggle.
-  - Updated `ui/FocusScreen.kt` and `MainActivity.kt` to request `CAMERA` (+ `POST_NOTIFICATIONS` on Android 13+), start `FocusMonitorService.startFromForeground(this)` only from the **Start Lock-In** button, and stop it immediately on **Emergency Exit**, `COMPLETED`, or `IDLE`.
+- [x] Added `androidx-lifecycle-service`, foreground camera permissions, `.camera.FocusMonitorService`, `FocusMonitorBridge`, `CameraFrameAnalyzer`, `CameraXFocusMonitor`, `FocusDebounceProcessor`, and runtime camera permission UI.
+
+### On-Device ML Kit Focus Classifier & Hardening (`feat/mlkit-focus-classifier`)
+- [x] **Dependencies & Gradle cleanup:**
+  - Added bundled offline ML Kit Face Detection (`com.google.mlkit:face-detection:16.1.7`) to `gradle/libs.versions.toml` and `app/build.gradle.kts`.
+  - Migrated `kotlinOptions { jvmTarget = "17" }` to `kotlin { compilerOptions { jvmTarget.set(JvmTarget.JVM_17) } }` in `app/build.gradle.kts` (removes deprecation warning).
+- [x] **Pure heuristic evaluator & ML Kit classifier (`ai/`):**
+  - Extended `ai/FocusCheckModels.kt` with ephemeral in-memory `nv21Bytes`, `release()` (zeroes & drops the byte array immediately after inference), and a default `close()` hook on `FocusClassifier`.
+  - Added `ai/FocusHeuristicEvaluator.kt` mapping `FaceFocusMetrics` (`faceCount`, `headEulerAngleX`, `headEulerAngleY`, `leftEyeOpenProbability`, `rightEyeOpenProbability`) to `FocusCheckResult`:
+    - No face detected -> `DISTRACTED` (`0.85f`, `"No face detected at desk"`)
+    - `|yaw| > 35°` or `|pitch| > 30°` -> `DISTRACTED` (`0.75f`, `"Looking away from desk"`)
+    - Both eyes closed (`< 0.25f`) -> `DISTRACTED` (`0.75f`, `"Eyes closed"`)
+    - Face present, looking toward desk/screen -> `FOCUSED` (`0.85f`, `"Focused at desk"`)
+    - Missing/invalid head pose or eye-open probabilities -> `UNCERTAIN` (`0.40f`)
+  - Added `ai/MlKitFocusClassifier.kt` configured with `PERFORMANCE_MODE_FAST` and `CLASSIFICATION_MODE_ALL`, strictly in-memory `InputImage.fromByteArray(..., IMAGE_FORMAT_NV21)`, safe `Task` suspension, `CancellationException` propagation, error fallback to `UNCERTAIN`, and idempotent `close()`.
+  - Wired `MlKitFocusClassifier` as the default in `ai/StubFocusClassifier.kt` (`FocusClassifierProvider`) while keeping `StubFocusClassifier` and `resetToStub()` for tests/fallback.
+- [x] **Camera & service hardening (`camera/`):**
+  - Updated `camera/CameraFrameAnalyzer.kt` to convert `YUV_420_888` `ImageProxy` to ephemeral NV21 bytes only on sampled frames (default 15s), using `buffer.duplicate()` and always closing `ImageProxy` inside `finally`.
+  - Added `startGeneration` guard in `camera/CameraXFocusMonitor.kt` so stale async `ProcessCameraProvider` listeners never bind after rapid `stopMonitoring()`.
+  - Updated `camera/FocusMonitorService.kt` to manage `classifier` lifecycle explicitly (`close()` on stop/destroy), track and cancel `activeFrameJob`, handle rapid stop/start or interval changes cleanly, and call `sample.release()` in `finally` immediately after inference.
 - [x] **Unit tests:**
-  - Added `app/src/test/java/com/nodoomscrolling/app/ai/FocusDebounceProcessorTest.kt` (6 tests).
+  - Added `app/src/test/java/com/nodoomscrolling/app/ai/FocusHeuristicEvaluatorTest.kt` (8 tests).
 
 ## Verification & Known Issues
 
-- **Gradle unit tests:** `./gradlew testDebugUnitTest --no-daemon` -> **BUILD SUCCESSFUL** (23 tests run, 0 failed, 0 errors, 0 skipped):
+- **Gradle unit tests:** `./gradlew testDebugUnitTest --no-daemon` -> **BUILD SUCCESSFUL** (31 tests run, 0 failed, 0 errors, 0 skipped):
   - `FocusDebounceProcessorTest`: 6 passed
+  - `FocusHeuristicEvaluatorTest`: 8 passed
   - `BlockerSessionBridgeTest`: 2 passed
   - `ShortFormFeedDetectorTest`: 4 passed
   - `FocusSessionStateMachineTest`: 5 passed
   - `FocusTimerEngineTest`: 6 passed
-- **Known deprecation warning:** `app/build.gradle.kts` uses `kotlinOptions { jvmTarget = "17" }` (non-blocking warning).
-- **Stub classifier active:** `FocusClassifierProvider` defaults to `StubFocusClassifier` (always returns `FOCUSED` 0.85 confidence) until Step 5 plugs in a real on-device or cloud vision LLM.
-- **Frame pixel handoff for Step 5:** `FocusFrameSample` currently carries dimensions, rotation, timestamp, and strided `luminanceMean` (no raw frames saved or logged). Step 5 can extend it with an ephemeral in-memory image/bytes handle passed only during `classify()` and discarded immediately after inference.
+- **Debug APK build:** `./gradlew assembleDebug --no-daemon` -> **BUILD SUCCESSFUL** (packages `libface_detector_v2_jni.so` cleanly).
+- **VM note:** `repo.maven.apache.org` returned HTTP 429 during the VM build; verification ran with a temporary `--init-script` pointing to Google's Maven Central mirror (`maven-central.storage-download.googleapis.com`). The repository's `settings.gradle.kts` was not modified.
+- **No deprecation warnings:** `kotlinOptions` warning is resolved.
 
 ## How to Test on a Physical Device / Emulator
 
@@ -68,31 +70,34 @@
    ```bash
    ./gradlew testDebugUnitTest --no-daemon
    ```
-2. Install the debug APK on an Android device or emulator (with a front camera configured):
+2. Install the debug APK on an Android device (or emulator with a front camera / virtual scene):
    ```bash
    ./gradlew installDebug
    ```
 3. On **Home / Setup**:
-   - Tap **Allow** on **AI focus camera checks** -> grant Camera (and Notification permission on Android 13+).
-   - Verify the privacy notice appears and status updates to **Camera permission granted (in-memory only)**.
-   - (Optional fallback test) Deny Camera permission -> tap **Start Lock-In** and confirm the timer and app blocker still run cleanly showing `"Camera off • Timer-only mode"`.
-4. With Camera permission granted, tap **Start Lock-In**:
-   - Confirm an ongoing notification appears: **Focus Lock-In Active** / `"Monitoring active • ..."`.
-   - Confirm `ActiveSessionScreen` displays live status updates every ~15 seconds from `StubFocusClassifier` (`"Monitoring active • Focused (85%)"`).
+   - Tap **Allow** on **AI focus camera checks** and grant Camera (and Notification permission on Android 13+).
+   - Tap **Start Lock-In**.
+4. Verify live on-device ML Kit classifications (every ~15s, 2 consecutive `DISTRACTED` results trigger pause):
+   - **Focused:** Sit facing the phone/desk with eyes open -> status shows `"Monitoring active • Focused (85%)"`.
+   - **No face:** Step out of frame or cover the front camera for 2 checks (~30s) -> status shows `"Monitoring active • Distracted (85%)"` and session transitions to grace period / paused.
+   - **Looking away:** Turn head strongly left/right (`> 35°`) or up/down (`> 30°`) for 2 checks -> `"Monitoring active • Distracted (75%)"`.
+   - **Eyes closed:** Keep both eyes closed across 2 checks -> `"Monitoring active • Distracted (75%)"`.
+   - **Recovery:** Return facing the screen with eyes open -> 1 `FOCUSED` check resumes the session immediately.
+5. Verify **privacy & cleanup**:
    - Confirm no images/frames are written to app storage (`adb shell ls -la /data/data/com.nodoomscrolling.app/files cache`).
-5. Tap **Emergency Exit** (or let the timer hit `00:00`):
-   - Confirm the ongoing notification disappears immediately and the camera indicator turns off.
-6. Expand **MANUAL TEST CONTROLS** on `ActiveSessionScreen` to simulate **AI Distracted** / **AI Focused** transitions anytime.
+   - Tap **Emergency Exit** rapidly after starting -> verify ongoing notification disappears, camera indicator turns off, and no crash occurs.
+   - Start a new session immediately after stopping -> verify ML Kit resumes classifying cleanly.
 
-## Next Tasks
+## Next Tasks (Step 6 Ideas)
 
-### Step 5 — Real Vision / Focus Classifier Integration (`feat/vision-classifier`)
-1. Implement a real `FocusClassifier` (on-device ML Kit / LiteRT / Gemma or opt-in cloud vision LLM) and register it via `FocusClassifierProvider.setFactory { ... }`.
-2. Pass an ephemeral in-memory frame representation (discarded immediately after `classify()`) without ever caching, logging, or persisting raw images.
-3. Tune confidence thresholds (`0.6f` / `0.7f`) and sampling interval (`15–20s`) on real devices for battery and false-positive balance.
-4. Add unit tests for classifier output parsing and error handling (`UNCERTAIN` fallback).
-5. Update `PROJECT_STATE.md`.
+### Step 6 — Tuning, Controls & Polish (`feat/focus-tuning-and-polish`)
+1. Expose the **camera check interval** (e.g., `10s / 15s / 20s / 30s`) and sensitivity preset (`Relaxed / Balanced / Strict` adjusting yaw/pitch/debounce) in `UserPreferencesDataStore` and `HomeSetupScreen`.
+2. Add optional **low-light detection** using `FocusFrameSample.luminanceMean` to emit `UNCERTAIN` cleanly in dark rooms instead of false `"No face detected"` pauses.
+3. Add **session history / streak view** reading from `FocusSessionRepository` (Room) on `HomeSetupScreen` or a dedicated tab.
+4. Consider an optional **device-local calibration** check showing live face/pose status on `HomeSetupScreen` before starting a lock-in session (without ever saving frames).
+5. Add **battery & thermal profiling** notes from a real 30–60 minute focus session with ML Kit enabled.
+6. Update `PROJECT_STATE.md`.
 
 ## Handoff Summary for the Next Agent
 
-Read `AGENTS.md`, `PROJECT_STATE.md`, and `docs/ARCHITECTURE.md` first. Branch `feat/camera-ai-monitor` builds cleanly with `./gradlew testDebugUnitTest --no-daemon` (23 tests passing). The CameraX `1.6.2` foreground service, privacy-first frame sampler, `FocusClassifier` contract, `StubFocusClassifier`, and `FocusDebounceProcessor` are all wired to `FocusViewModel` and `MainActivity`.
+Read `AGENTS.md`, `PROJECT_STATE.md`, and `docs/ARCHITECTURE.md` first. Branch `feat/mlkit-focus-classifier` builds cleanly (`./gradlew testDebugUnitTest --no-daemon`: 31/31 tests passing; `./gradlew assembleDebug --no-daemon`: BUILD SUCCESSFUL with `libface_detector_v2_jni.so` bundled). `MlKitFocusClassifier` is now the default `FocusClassifier`, wired through `FocusClassifierProvider` with pure unit-tested `FocusHeuristicEvaluator`, in-memory NV21 handoff with immediate buffer zeroing, and hardened `CameraXFocusMonitor`/`FocusMonitorService` teardown.
