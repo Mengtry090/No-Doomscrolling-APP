@@ -4,10 +4,10 @@
 
 ## Current Status
 
-- **Phase:** MVP Polish complete — configurable blocklist app picker, Room-backed session history & streak summary, camera/interval settings persisted in DataStore, and real-device test checklist ready
-- **Active Branch:** `feat/mvp-polish` (branched from `origin/feat/repo-bootstrap` after PR #4 `feat/mlkit-focus-classifier` merged)
+- **Phase:** MVP Polish complete + GitHub Actions CI workflow added for direct debug APK downloads
+- **Active Branch:** `ci/android-debug-apk` (branched from `origin/feat/repo-bootstrap` after PR #5 `feat/mvp-polish` merged)
 - **Last Updated:** 2026-12-22
-- **Last Agent:** MVP Polish Agent
+- **Last Agent:** CI / Release Agent
 
 ## Completed Items
 
@@ -51,6 +51,11 @@
   - Added `app/src/test/java/com/nodoomscrolling/app/data/InstalledAppFilterTest.kt` (3 tests).
   - Added `app/src/test/java/com/nodoomscrolling/app/data/SessionHistoryStatsTest.kt` (4 tests).
 
+### GitHub Actions Debug APK CI (`ci/android-debug-apk`)
+- [x] Added `.github/workflows/android-debug-build.yml` triggered on `push` to `main` and `feat/**`, `pull_request` to `main`, and `workflow_dispatch`.
+- [x] Runs `./gradlew testDebugUnitTest --no-daemon` and `./gradlew assembleDebug --no-daemon` on `ubuntu-latest` with Temurin JDK 17 (`actions/setup-java@v6`) and `gradle/actions/setup-gradle@v4`.
+- [x] Uploads `app/build/outputs/apk/debug/app-debug.apk` directly via `actions/upload-artifact@v7` with `archive: false` and `if-no-files-found: error` (no unzipping needed on Android).
+
 ## Verification & Known Issues
 
 - **Gradle unit tests:** `./gradlew testDebugUnitTest --no-daemon` -> **BUILD SUCCESSFUL** (38 tests run, 0 failed, 0 errors, 0 skipped):
@@ -64,6 +69,14 @@
   - `FocusTimerEngineTest`: 6 passed
 - **Debug APK build:** `./gradlew assembleDebug --no-daemon` -> **BUILD SUCCESSFUL**.
 - **VM note:** `repo.maven.apache.org` returned HTTP 429 from this VM; verification used a temporary `--init-script` pointing to Google's Maven Central mirror (`maven-central.storage-download.googleapis.com`). Repo `settings.gradle.kts` was not modified.
+
+## Download Demo APK from GitHub Actions
+
+1. Open the repository on GitHub (web or GitHub Mobile) and go to the **Actions** tab.
+2. Select **Android Debug APK** in the left workflow list.
+3. Open the latest successful run (or tap **Run workflow** to trigger a manual build via `workflow_dispatch`).
+4. Under **Artifacts**, download **`app-debug.apk`** — it downloads directly as an `.apk` (`archive: false`), no unzipping required.
+5. Open the file on your Android phone and approve **Install unknown apps** if prompted.
 
 ## Real-Device Testing Checklist
 
