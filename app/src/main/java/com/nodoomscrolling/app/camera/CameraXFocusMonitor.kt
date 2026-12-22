@@ -31,17 +31,30 @@ class CameraXFocusMonitor(
     private var cameraProvider: ProcessCameraProvider? = null
     private var analysisExecutor: ExecutorService? = null
 
+    @Volatile
+    private var startGeneration: Long = 0L
+
     override fun startMonitoring() {
         if (_isMonitoring.value) return
 
+        val generation = ++startGeneration
+        releaseExecutor()
         val executor = Executors.newSingleThreadExecutor()
         analysisExecutor = executor
 
         val providerFuture = ProcessCameraProvider.getInstance(context)
         providerFuture.addListener(
             {
+                if (generation != startGeneration) {
+                    executor.shutdownNow()
+                    return@addListener
+                }
                 try {
                     val provider = providerFuture.get()
+                    if (generation != startGeneration) {
+                        executor.shutdownNow()
+                        return@addListener
+                    }
                     cameraProvider = provider
 
                     val imageAnalysis = ImageAnalysis.Builder()
@@ -67,9 +80,13 @@ class CameraXFocusMonitor(
                     provider.bindToLifecycle(lifecycleOwner, selector, imageAnalysis)
                     _isMonitoring.value = true
                 } catch (ex: Exception) {
-                    _isMonitoring.value = false
-                    onError("Camera unavailable: ${ex.message ?: "failed to bind"}")
-                    releaseExecutor()
+                    if (generation == startGeneration) {
+                        _isMonitoring.value = false
+                        onError("Camera unavailable: ${ex.message ?: "failed to bind"}")
+                        releaseExecutor()
+                    } else {
+                        executor.shutdownNow()
+                    }
                 }
             },
             ContextCompat.getMainExecutor(context),
@@ -77,6 +94,7 @@ class CameraXFocusMonitor(
     }
 
     override fun stopMonitoring() {
+        startGeneration += 1
         _isMonitoring.value = false
         try {
             cameraProvider?.unbindAll()

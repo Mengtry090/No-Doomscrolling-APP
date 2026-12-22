@@ -19,15 +19,19 @@ class StubFocusClassifier(
 }
 
 /**
- * Clean provider factory so Step 5 can plug in an on-device or cloud vision LLM
- * without changing camera/ or ui/ callers.
+ * Provider factory for [FocusClassifier]. Defaults to offline on-device [MlKitFocusClassifier],
+ * while keeping [StubFocusClassifier] available for tests and fallback via [resetToStub].
  */
 object FocusClassifierProvider {
     @Volatile
-    private var factory: () -> FocusClassifier = { StubFocusClassifier() }
+    private var factory: () -> FocusClassifier = { MlKitFocusClassifier() }
 
     fun setFactory(classifierFactory: () -> FocusClassifier) {
         factory = classifierFactory
+    }
+
+    fun resetToDefault() {
+        factory = { MlKitFocusClassifier() }
     }
 
     fun resetToStub() {
