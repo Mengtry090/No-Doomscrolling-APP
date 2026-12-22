@@ -1,0 +1,196 @@
+package com.nodoomscrolling.app.ui
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.nodoomscrolling.app.blocker.BlockerController
+import com.nodoomscrolling.app.blocker.BlockerSessionBridge
+import com.nodoomscrolling.app.data.FocusSessionEntity
+import com.nodoomscrolling.app.data.FocusSessionRepository
+import com.nodoomscrolling.app.data.PauseLogEntity
+import com.nodoomscrolling.app.data.UserPreferencesDataStore
+import com.nodoomscrolling.app.timer.FocusTimerEngine
+import com.nodoomscrolling.app.timer.FocusTimerSnapshot
+import com.nodoomscrolling.app.timer.SessionState
+import com.nodoomscrolling.app.timer.SessionSummary
+import com.nodoomscrolling.app.timer.TimerBlockerSink
+import com.nodoomscrolling.app.timer.TimerPersistenceSink
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class FocusUiState(
+    val selectedDurationMinutes: Int = 25,
+    val gracePeriodSeconds: Int = 10,
+    val blockedPackages: Set<String> = UserPreferencesDataStore.DEFAULT_BLOCKED_PACKAGES,
+    val shortFormFeedBlockingEnabled: Boolean = true,
+    val isBlockerEnabled: Boolean = false,
+    val timer: FocusTimerSnapshot = FocusTimerSnapshot(),
+) {
+    val blockedAppCount: Int get() = blockedPackages.size
+}
+
+class FocusViewModel(
+    private val blockerController: BlockerController,
+    private val preferences: UserPreferencesDataStore,
+    private val sessionRepository: FocusSessionRepository,
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(FocusUiState())
+    val uiState: StateFlow<FocusUiState> = _uiState.asStateFlow()
+
+    private val timerEngine = FocusTimerEngine(
+        scope = viewModelScope,
+        blockerSink = TimerBlockerSink { state, remainingSeconds ->
+            handleBlockerUpdate(state, remainingSeconds)
+        },
+        persistenceSink = TimerPersistenceSink { summary ->
+            persistSessionSummary(summary)
+        },
+    )
+
+    init {
+        observePreferences()
+        observeTimer()
+    }
+
+    private fun observePreferences() {
+        viewModelScope.launch {
+            preferences.defaultSessionMinutes.collect { minutes ->
+                _uiState.update { current ->
+                    current.copy(selectedDurationMinutes = minutes.coerceIn(MIN_DURATION_MINUTES, MAX_DURATION_MINUTES))
+                }
+            }
+        }
+        viewModelScope.launch {
+            preferences.gracePeriodSeconds.collect { seconds ->
+                _uiState.update { it.copy(gracePeriodSeconds = seconds.coerceAtLeast(0)) }
+            }
+        }
+        viewModelScope.launch {
+            preferences.blockedPackages.collect { packages ->
+                _uiState.update { it.copy(blockedPackages = packages) }
+                if (BlockerSessionBridge.isBlockingActive(_uiState.value.timer.state)) {
+                    blockerController.enableBlocking(packages)
+                }
+            }
+        }
+        viewModelScope.launch {
+            preferences.shortFormFeedBlockingEnabled.collect { enabled ->
+                _uiState.update { it.copy(shortFormFeedBlockingEnabled = enabled) }
+            }
+        }
+    }
+
+    private fun observeTimer() {
+        viewModelScope.launch {
+            timerEngine.snapshot.collect { snapshot ->
+                _uiState.update { it.copy(timer = snapshot) }
+            }
+        }
+    }
+
+    fun refreshBlockerPermission(enabled: Boolean = blockerController.hasRequiredPermissions()) {
+        _uiState.update { it.copy(isBlockerEnabled = enabled) }
+    }
+
+    fun selectDurationMinutes(minutes: Int) {
+        val clamped = minutes.coerceIn(MIN_DURATION_MINUTES, MAX_DURATION_MINUTES)
+        _uiState.update { it.copy(selectedDurationMinutes = clamped) }
+        viewModelScope.launch {
+            preferences.setDefaultSessionMinutes(clamped)
+        }
+    }
+
+    fun setShortFormFeedBlockingEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(shortFormFeedBlockingEnabled = enabled) }
+        viewModelScope.launch {
+            preferences.setShortFormFeedBlockingEnabled(enabled)
+        }
+    }
+
+    fun startSession() {
+        val current = _uiState.value
+        timerEngine.startSession(
+            durationSeconds = current.selectedDurationMinutes * 60L,
+            gracePeriodSeconds = current.gracePeriodSeconds.toLong(),
+        )
+    }
+
+    fun simulateDistracted() {
+        timerEngine.onDistractionDetected()
+    }
+
+    fun simulateFocused() {
+        timerEngine.onFocusRestored()
+    }
+
+    fun emergencyExit() {
+        timerEngine.emergencyExit()
+    }
+
+    fun returnHome() {
+        timerEngine.reset()
+    }
+
+    private fun handleBlockerUpdate(state: SessionState, remainingSeconds: Long) {
+        BlockerSessionBridge.updateSession(state, remainingSeconds)
+        val shouldBlock = BlockerSessionBridge.isBlockingActive(state)
+        viewModelScope.launch {
+            if (shouldBlock) {
+                blockerController.enableBlocking(_uiState.value.blockedPackages)
+            } else {
+                blockerController.disableBlocking()
+            }
+        }
+    }
+
+    private suspend fun persistSessionSummary(summary: SessionSummary) {
+        val sessionEntity = FocusSessionEntity(
+            startedAtEpochMs = summary.startedAtEpochMs,
+            endedAtEpochMs = summary.endedAtEpochMs,
+            plannedDurationSec = summary.plannedDurationSeconds.toInt(),
+            focusedDurationSec = summary.focusedDurationSeconds.toInt(),
+            distractionCount = summary.pauseCount,
+            finalState = summary.endReason.name,
+        )
+        val pauseEntities = summary.pauseLogs.map { record ->
+            PauseLogEntity(
+                sessionId = 0L,
+                pausedAtEpochMs = record.pausedAtEpochMs,
+                resumedAtEpochMs = record.resumedAtEpochMs,
+                durationSec = record.durationSeconds,
+                reason = record.reason,
+            )
+        }
+        runCatching {
+            sessionRepository.saveSessionWithPauseLogs(sessionEntity, pauseEntities)
+        }
+    }
+
+    class Factory(
+        private val blockerController: BlockerController,
+        private val preferences: UserPreferencesDataStore,
+        private val sessionRepository: FocusSessionRepository,
+    ) : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T {
+            if (modelClass.isAssignableFrom(FocusViewModel::class.java)) {
+                return FocusViewModel(
+                    blockerController = blockerController,
+                    preferences = preferences,
+                    sessionRepository = sessionRepository,
+                ) as T
+            }
+            throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
+        }
+    }
+
+    companion object {
+        const val MIN_DURATION_MINUTES = 5
+        const val MAX_DURATION_MINUTES = 120
+        val PRESET_MINUTES = listOf(15, 25, 45, 60)
+    }
+}
