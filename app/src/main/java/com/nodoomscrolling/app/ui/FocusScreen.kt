@@ -1,41 +1,85 @@
 package com.nodoomscrolling.app.ui
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import com.nodoomscrolling.app.timer.SessionState
 
 @Composable
 fun FocusScreen(
-    state: SessionState = SessionState.IDLE,
+    uiState: FocusUiState,
+    onSelectDurationMinutes: (Int) -> Unit,
+    onToggleShortFormFeedBlocking: (Boolean) -> Unit,
+    onOpenAccessibilitySettings: () -> Unit,
+    onStartSession: () -> Unit,
+    onSimulateDistracted: () -> Unit,
+    onSimulateFocused: () -> Unit,
+    onEmergencyExit: () -> Unit,
+    onReturnHome: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Scaffold(modifier = modifier.fillMaxSize()) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .padding(24.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(
-                text = "No Doomscrolling",
-                style = MaterialTheme.typography.headlineMedium,
-            )
-            Text(
-                text = "Session state: ${state.name}",
-                style = MaterialTheme.typography.bodyLarge,
-                modifier = Modifier.padding(top = 12.dp),
-            )
+    var showDisclosure by remember { mutableStateOf(false) }
+
+    if (showDisclosure) {
+        AccessibilityDisclosureDialog(
+            onConfirmOpenSettings = {
+                showDisclosure = false
+                onOpenAccessibilitySettings()
+            },
+            onDismiss = { showDisclosure = false },
+        )
+    }
+
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        containerColor = MaterialTheme.colorScheme.background,
+    ) { innerPadding ->
+        val contentModifier = Modifier.padding(innerPadding)
+        val snapshot = uiState.timer
+        val summary = snapshot.lastSummary
+
+        when {
+            summary != null &&
+                (snapshot.state == SessionState.COMPLETED || snapshot.state == SessionState.IDLE) -> {
+                SessionSummaryScreen(
+                    summary = summary,
+                    onReturnHome = onReturnHome,
+                    modifier = contentModifier,
+                )
+            }
+
+            snapshot.state == SessionState.RUNNING_FOCUSED ||
+                snapshot.state == SessionState.GRACE_PERIOD ||
+                snapshot.state == SessionState.PAUSED_DISTRACTED -> {
+                ActiveSessionScreen(
+                    snapshot = snapshot,
+                    onSimulateDistracted = onSimulateDistracted,
+                    onSimulateFocused = onSimulateFocused,
+                    onEmergencyExit = onEmergencyExit,
+                    modifier = contentModifier,
+                )
+            }
+
+            else -> {
+                HomeSetupScreen(
+                    selectedDurationMinutes = uiState.selectedDurationMinutes,
+                    blockedAppCount = uiState.blockedAppCount,
+                    isBlockerEnabled = uiState.isBlockerEnabled,
+                    shortFormFeedBlockingEnabled = uiState.shortFormFeedBlockingEnabled,
+                    onSelectDurationMinutes = onSelectDurationMinutes,
+                    onToggleShortFormFeedBlocking = onToggleShortFormFeedBlocking,
+                    onRequestAccessibilitySettings = { showDisclosure = true },
+                    onStartSession = onStartSession,
+                    modifier = contentModifier,
+                )
+            }
         }
     }
 }

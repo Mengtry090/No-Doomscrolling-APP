@@ -18,5 +18,6 @@ sealed interface SessionEvent {
     data object FocusRestored : SessionEvent
     data object GracePeriodExpired : SessionEvent
     data object TimerCompleted : SessionEvent
+    data object EmergencyExit : SessionEvent
     data object Reset : SessionEvent
 }

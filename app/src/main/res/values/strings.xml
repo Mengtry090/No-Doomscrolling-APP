@@ -1,4 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">No Doomscrolling</string>
+    <string name="blocker_service_summary">Blocks distracting apps and short-form video feeds during focus sessions.</string>
+    <string name="blocker_service_description">No Doomscrolling uses the Accessibility API solely to detect when a blocked app or short-form video feed (such as Instagram Reels, YouTube Shorts, or TikTok) is opened during an active focus session, and to display a focus shield. No keystrokes, messages, or personal content are collected or sent off your device.</string>
+    <string name="accessibility_disclosure_title">Enable App Blocking</string>
+    <string name="accessibility_disclosure_body">To block distracting apps and short-form video feeds during a focus session, No Doomscrolling needs permission to use Android\'s Accessibility Service.\n\nWhat it observes:\n• Foreground app package name\n• Limited UI identifiers to recognize Reels, Shorts, and TikTok feeds\n\nWhat it never does:\n• Never reads passwords, messages, or keystrokes\n• Never sends data off your device</string>
+    <string name="accessibility_disclosure_confirm">Open Accessibility Settings</string>
+    <string name="accessibility_disclosure_dismiss">Not now</string>
+    <string name="shield_back_to_home">Back to Home</string>
 </resources>
