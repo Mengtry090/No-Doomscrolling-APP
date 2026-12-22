@@ -85,6 +85,7 @@ fun FocusScreen(
                     snapshot = snapshot,
                     isCameraMonitoring = uiState.isCameraMonitoring,
                     aiMonitorStatus = uiState.aiMonitorStatus,
+                    lastCheckResult = uiState.lastCheckResult,
                     onSimulateDistracted = onSimulateDistracted,
                     onSimulateFocused = onSimulateFocused,
                     onEmergencyExit = onEmergencyExit,
