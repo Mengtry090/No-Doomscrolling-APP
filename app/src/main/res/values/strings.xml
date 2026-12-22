@@ -8,4 +8,8 @@
     <string name="accessibility_disclosure_confirm">Open Accessibility Settings</string>
     <string name="accessibility_disclosure_dismiss">Not now</string>
     <string name="shield_back_to_home">Back to Home</string>
+    <string name="monitor_notification_channel_name">Focus Monitoring</string>
+    <string name="monitor_notification_channel_description">Shows ongoing status while periodic camera focus checks run during an active session.</string>
+    <string name="monitor_notification_title">Focus Lock-In Active</string>
+    <string name="camera_privacy_notice">Periodic front-camera checks run strictly in-memory during active sessions. No video or images are ever saved, cached, or logged to disk.</string>
 </resources>

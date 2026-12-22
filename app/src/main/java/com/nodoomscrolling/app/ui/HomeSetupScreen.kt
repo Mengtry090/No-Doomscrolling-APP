@@ -39,10 +39,12 @@ fun HomeSetupScreen(
     selectedDurationMinutes: Int,
     blockedAppCount: Int,
     isBlockerEnabled: Boolean,
+    isCameraPermissionGranted: Boolean,
     shortFormFeedBlockingEnabled: Boolean,
     onSelectDurationMinutes: (Int) -> Unit,
     onToggleShortFormFeedBlocking: (Boolean) -> Unit,
     onRequestAccessibilitySettings: () -> Unit,
+    onRequestCameraPermission: () -> Unit,
     onStartSession: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -177,7 +179,7 @@ fun HomeSetupScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Blocker & Feed Settings Card
+            // Blocker, Camera & Feed Settings Card
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(20.dp),
@@ -220,6 +222,64 @@ fun HomeSetupScreen(
                             )
                         }
                     }
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 14.dp),
+                        color = MaterialTheme.colorScheme.outline,
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 12.dp),
+                        ) {
+                            Text(
+                                text = "AI focus camera checks",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onBackground,
+                            )
+                            Text(
+                                text = if (isCameraPermissionGranted) {
+                                    "Camera permission granted (in-memory only)"
+                                } else {
+                                    "Optional — timer still works if denied"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (isCameraPermissionGranted) {
+                                    FocusColors.FocusedAccent
+                                } else {
+                                    FocusColors.GraceAmber
+                                },
+                                modifier = Modifier.padding(top = 2.dp),
+                            )
+                        }
+                        TextButton(
+                            onClick = onRequestCameraPermission,
+                            enabled = !isCameraPermissionGranted,
+                        ) {
+                            Text(
+                                text = if (isCameraPermissionGranted) "Ready" else "Allow",
+                                color = if (isCameraPermissionGranted) {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                } else {
+                                    FocusColors.FocusedAccent
+                                },
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                    Text(
+                        text = "No video or images are ever saved, cached, or logged to disk.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
 
                     HorizontalDivider(
                         modifier = Modifier.padding(vertical = 14.dp),

@@ -45,12 +45,15 @@ import com.nodoomscrolling.app.ui.theme.FocusColors
 @Composable
 fun ActiveSessionScreen(
     snapshot: FocusTimerSnapshot,
+    isCameraMonitoring: Boolean,
+    aiMonitorStatus: String,
     onSimulateDistracted: () -> Unit,
     onSimulateFocused: () -> Unit,
     onEmergencyExit: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var showEmergencyDialog by remember { mutableStateOf(false) }
+    var showDebugControls by remember { mutableStateOf(false) }
 
     val (badgeLabel, accentColor) = when (snapshot.state) {
         SessionState.RUNNING_FOCUSED -> "Focused" to FocusColors.FocusedAccent
@@ -122,6 +125,13 @@ fun ActiveSessionScreen(
                 text = snapshot.aiStatusMessage,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = if (isCameraMonitoring) aiMonitorStatus else "Camera off • Timer-only mode",
+                style = MaterialTheme.typography.labelMedium,
+                color = if (isCameraMonitoring) FocusColors.FocusedAccent else MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
             )
         }
@@ -203,59 +213,74 @@ fun ActiveSessionScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
-        // Temporary manual AI test controls (until Step 4 connects CameraX + AI)
+        // Collapsible manual AI test controls (kept for offline/dev testing)
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
+            shape = RoundedCornerShape(16.dp),
             color = MaterialTheme.colorScheme.surfaceVariant,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text(
-                    text = "MANUAL TEST CONTROLS (PRE-STEP 4)",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    letterSpacing = 1.sp,
-                )
-                Spacer(modifier = Modifier.height(10.dp))
+            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Button(
-                        onClick = onSimulateDistracted,
-                        enabled = snapshot.state == SessionState.RUNNING_FOCUSED,
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                            contentColor = FocusColors.GraceAmber,
-                        ),
-                    ) {
+                    Text(
+                        text = "MANUAL TEST CONTROLS",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        letterSpacing = 1.sp,
+                    )
+                    TextButton(onClick = { showDebugControls = !showDebugControls }) {
                         Text(
-                            text = "AI Distracted",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
+                            text = if (showDebugControls) "Hide" else "Show",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = FocusColors.FocusedAccent,
                         )
                     }
-                    Button(
-                        onClick = onSimulateFocused,
-                        enabled = snapshot.state == SessionState.GRACE_PERIOD ||
-                            snapshot.state == SessionState.PAUSED_DISTRACTED,
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = FocusColors.FocusedAccent,
-                        ),
+                }
+                if (showDebugControls) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Text(
-                            text = "AI Focused",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                        )
+                        Button(
+                            onClick = onSimulateDistracted,
+                            enabled = snapshot.state == SessionState.RUNNING_FOCUSED,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                contentColor = FocusColors.GraceAmber,
+                            ),
+                        ) {
+                            Text(
+                                text = "AI Distracted",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                        Button(
+                            onClick = onSimulateFocused,
+                            enabled = snapshot.state == SessionState.GRACE_PERIOD ||
+                                snapshot.state == SessionState.PAUSED_DISTRACTED,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = FocusColors.FocusedAccent,
+                            ),
+                        ) {
+                            Text(
+                                text = "AI Focused",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
                     }
                 }
             }
