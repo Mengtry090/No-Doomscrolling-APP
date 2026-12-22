@@ -38,6 +38,7 @@ data class FocusUiState(
     val isCameraPermissionGranted: Boolean = false,
     val isCameraMonitoring: Boolean = false,
     val aiMonitorStatus: String = "Camera monitoring idle",
+    val lastCheckResult: com.nodoomscrolling.app.ai.FocusCheckResult? = null,
     val timer: FocusTimerSnapshot = FocusTimerSnapshot(),
 ) {
     val blockedAppCount: Int get() = blockedPackages.size
@@ -134,6 +135,11 @@ class FocusViewModel(
         viewModelScope.launch {
             FocusMonitorBridge.statusMessage.collect { status ->
                 _uiState.update { it.copy(aiMonitorStatus = status) }
+            }
+        }
+        viewModelScope.launch {
+            FocusMonitorBridge.lastCheckResult.collect { result ->
+                _uiState.update { it.copy(lastCheckResult = result) }
             }
         }
         viewModelScope.launch {

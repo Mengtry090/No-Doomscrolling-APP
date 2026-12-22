@@ -4,10 +4,10 @@
 
 ## Current Status
 
-- **Phase:** MVP Polish complete + GitHub Actions CI workflow added for direct debug APK downloads
-- **Active Branch:** `ci/android-debug-apk` (branched from `origin/feat/repo-bootstrap` after PR #5 `feat/mvp-polish` merged)
+- **Phase:** Shared CameraX live preview & framing guide complete
+- **Active Branch:** `feat/camera-preview-guide` (branched from `origin/feat/repo-bootstrap` at `a38585a`; `feat/strict-lock-and-ai-visibility` was not present on remote)
 - **Last Updated:** 2026-12-22
-- **Last Agent:** CI / Release Agent
+- **Last Agent:** Camera Preview & UI Agent
 
 ## Completed Items
 
@@ -56,9 +56,16 @@
 - [x] Runs `./gradlew testDebugUnitTest --no-daemon` and `./gradlew assembleDebug --no-daemon` on `ubuntu-latest` with Temurin JDK 17 (`actions/setup-java@v6`) and `gradle/actions/setup-gradle@v4`.
 - [x] Uploads `app/build/outputs/apk/debug/app-debug.apk` directly via `actions/upload-artifact@v7` with `archive: false` and `if-no-files-found: error` (no unzipping needed on Android).
 
+### Shared CameraX Preview & Framing Guide (`feat/camera-preview-guide`)
+- [x] **`camera/CameraXFocusMonitor.kt`:** Added CameraX `Preview` use case bound alongside `ImageAnalysis` in the same camera session (never opens a second camera instance), with `WeakReference<Preview.SurfaceProvider>` pending-provider handling and main-executor `setPreviewSurfaceProvider(...)`.
+- [x] **`camera/FocusMonitorBridge.kt` & `camera/FocusMonitorService.kt`:** Exposed `attachPreviewSurfaceProvider(...)`, `detachPreviewSurfaceProvider()`, and `bindPreviewHandler(...)`; cleared safely on teardown and `reset()` without stopping `ImageAnalysis`.
+- [x] **`ui/FocusViewModel.kt` & `ui/FocusScreen.kt`:** Observed `FocusMonitorBridge.lastCheckResult` into `FocusUiState` and passed it to `ActiveSessionScreen`.
+- [x] **`ui/ActiveSessionScreen.kt`:** Added compact rounded front-camera `PreviewView` (`ImplementationMode.COMPATIBLE`, `ScaleType.FILL_CENTER`, natural selfie mirroring) with **Show Camera / Hide Camera** toggle (default shown), lifecycle-aware attach/detach (`ON_RESUME`, `ON_PAUSE`/`ON_STOP`, `onDispose`), live state-colored border (green `FOCUSED`, amber `UNCERTAIN`/`GRACE_PERIOD`/initial check, red `DISTRACTED`/`PAUSED_DISTRACTED`), and concise 1-line framing hint overlay when not focused.
+- [x] **Unit tests:** Added `app/src/test/java/com/nodoomscrolling/app/ui/CameraPreviewGuideTest.kt` (6 tests).
+
 ## Verification & Known Issues
 
-- **Gradle unit tests:** `./gradlew testDebugUnitTest --no-daemon` -> **BUILD SUCCESSFUL** (38 tests run, 0 failed, 0 errors, 0 skipped):
+- **Gradle unit tests:** `./gradlew testDebugUnitTest assembleDebug --no-daemon` -> **BUILD SUCCESSFUL** (44 tests run, 0 failed, 0 errors, 0 skipped):
   - `FocusDebounceProcessorTest`: 6 passed
   - `FocusHeuristicEvaluatorTest`: 8 passed
   - `BlockerSessionBridgeTest`: 2 passed
@@ -67,8 +74,11 @@
   - `SessionHistoryStatsTest`: 4 passed
   - `FocusSessionStateMachineTest`: 5 passed
   - `FocusTimerEngineTest`: 6 passed
+  - `CameraPreviewGuideTest`: 6 passed
 - **Debug APK build:** `./gradlew assembleDebug --no-daemon` -> **BUILD SUCCESSFUL**.
-- **VM note:** `repo.maven.apache.org` returned HTTP 429 from this VM; verification used a temporary `--init-script` pointing to Google's Maven Central mirror (`maven-central.storage-download.googleapis.com`). Repo `settings.gradle.kts` was not modified.
+- **Privacy:** Zero storage of preview or analysis frames (in-memory only).
+- **Note:** `feat/strict-lock-and-ai-visibility` was not found on `origin`, so `feat/camera-preview-guide` branched from `origin/feat/repo-bootstrap` (`a38585a`).
+- **Release note:** GitHub Release asset uploads to `uploads.github.com` returned `HTTP 401: Bad credentials` through the remote GitHub proxy; the earlier `v0.1.0-demo` APK was pushed to orphan branch `apk/v0.1.0-demo`.
 
 ## Download Demo APK from GitHub Actions
 

@@ -104,7 +104,7 @@ class FocusMonitorService : LifecycleService() {
         FocusMonitorBridge.setMonitoring(true)
         FocusMonitorBridge.setStatusMessage("Monitoring active • Waiting for first check")
 
-        cameraMonitor = CameraXFocusMonitor(
+        val monitor = CameraXFocusMonitor(
             context = this,
             lifecycleOwner = this,
             samplingIntervalMs = intervalMs,
@@ -113,7 +113,10 @@ class FocusMonitorService : LifecycleService() {
                 FocusMonitorBridge.setStatusMessage(message)
                 updateNotification(message)
             },
-        ).also { it.startMonitoring() }
+        )
+        cameraMonitor = monitor
+        FocusMonitorBridge.bindPreviewHandler(monitor::setPreviewSurfaceProvider)
+        monitor.startMonitoring()
     }
 
     private fun handleSampledFrame(sample: FocusFrameSample) {
@@ -223,6 +226,7 @@ class FocusMonitorService : LifecycleService() {
     }
 
     private fun releaseResources() {
+        FocusMonitorBridge.bindPreviewHandler(null)
         activeFrameJob?.cancel()
         activeFrameJob = null
         cameraMonitor?.stopMonitoring()
