@@ -32,7 +32,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.nodoomscrolling.app.R
 import com.nodoomscrolling.app.ui.theme.NoDoomscrollingTheme
-import kotlinx.coroutines.delay
 
 /**
  * Full-screen Compose shield launched by [FocusBlockerService] when the user
@@ -54,21 +53,16 @@ class BlockedShieldActivity : ComponentActivity() {
 
         setContent {
             NoDoomscrollingTheme {
+                val bridgeState by BlockerSessionBridge.sessionState.collectAsState()
                 val bridgeRemaining by BlockerSessionBridge.remainingSeconds.collectAsState()
                 var displaySeconds by remember(initialRemainingSeconds) {
-                    mutableLongStateOf(maxOf(initialRemainingSeconds, bridgeRemaining))
+                    mutableLongStateOf(if (bridgeRemaining > 0L) bridgeRemaining else initialRemainingSeconds)
                 }
 
-                LaunchedEffect(bridgeRemaining) {
-                    if (bridgeRemaining > 0L) {
-                        displaySeconds = bridgeRemaining
-                    }
-                }
-
-                LaunchedEffect(Unit) {
-                    while (displaySeconds > 0L) {
-                        delay(1_000L)
-                        displaySeconds = (displaySeconds - 1L).coerceAtLeast(0L)
+                LaunchedEffect(bridgeRemaining, bridgeState) {
+                    displaySeconds = bridgeRemaining
+                    if (!BlockerSessionBridge.isBlockingActive(bridgeState)) {
+                        finish()
                     }
                 }
 
