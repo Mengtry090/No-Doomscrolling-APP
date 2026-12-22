@@ -40,6 +40,18 @@ class FocusSessionStateMachineTest {
     }
 
     @Test
+    fun `emergency exit transitions active states back to IDLE`() {
+        val running = FocusSessionStateMachine(SessionState.RUNNING_FOCUSED)
+        assertEquals(SessionState.IDLE, running.onEvent(SessionEvent.EmergencyExit))
+
+        val grace = FocusSessionStateMachine(SessionState.GRACE_PERIOD)
+        assertEquals(SessionState.IDLE, grace.onEvent(SessionEvent.EmergencyExit))
+
+        val paused = FocusSessionStateMachine(SessionState.PAUSED_DISTRACTED)
+        assertEquals(SessionState.IDLE, paused.onEvent(SessionEvent.EmergencyExit))
+    }
+
+    @Test
     fun `invalid transitions are ignored`() {
         val machine = FocusSessionStateMachine(SessionState.IDLE)
 
@@ -47,6 +59,9 @@ class FocusSessionStateMachineTest {
         assertEquals(SessionState.IDLE, machine.state.value)
 
         machine.onEvent(SessionEvent.GracePeriodExpired)
+        assertEquals(SessionState.IDLE, machine.state.value)
+
+        machine.onEvent(SessionEvent.EmergencyExit)
         assertEquals(SessionState.IDLE, machine.state.value)
     }
 }
