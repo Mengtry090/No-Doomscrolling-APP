@@ -26,6 +26,8 @@ class UserPreferencesDataStore(
         val GRACE_PERIOD_SECONDS = intPreferencesKey("grace_period_seconds")
         val BLOCKED_PACKAGES = stringSetPreferencesKey("blocked_packages")
         val SHORT_FORM_FEED_BLOCKING_ENABLED = booleanPreferencesKey("short_form_feed_blocking_enabled")
+        val CAMERA_MONITORING_ENABLED = booleanPreferencesKey("camera_monitoring_enabled")
+        val AI_CHECK_INTERVAL_SECONDS = intPreferencesKey("ai_check_interval_seconds")
     }
 
     val defaultSessionMinutes: Flow<Int> = context.userPreferencesDataStore.data.map { prefs ->
@@ -42,6 +44,15 @@ class UserPreferencesDataStore(
 
     val shortFormFeedBlockingEnabled: Flow<Boolean> = context.userPreferencesDataStore.data.map { prefs ->
         prefs[Keys.SHORT_FORM_FEED_BLOCKING_ENABLED] ?: true
+    }
+
+    val cameraMonitoringEnabled: Flow<Boolean> = context.userPreferencesDataStore.data.map { prefs ->
+        prefs[Keys.CAMERA_MONITORING_ENABLED] ?: true
+    }
+
+    val aiCheckIntervalSeconds: Flow<Int> = context.userPreferencesDataStore.data.map { prefs ->
+        val raw = prefs[Keys.AI_CHECK_INTERVAL_SECONDS] ?: DEFAULT_AI_CHECK_INTERVAL_SECONDS
+        if (raw in SUPPORTED_CHECK_INTERVALS_SECONDS) raw else DEFAULT_AI_CHECK_INTERVAL_SECONDS
     }
 
     suspend fun setDefaultSessionMinutes(minutes: Int) {
@@ -68,7 +79,27 @@ class UserPreferencesDataStore(
         }
     }
 
+    suspend fun setCameraMonitoringEnabled(enabled: Boolean) {
+        context.userPreferencesDataStore.edit { prefs ->
+            prefs[Keys.CAMERA_MONITORING_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setAiCheckIntervalSeconds(seconds: Int) {
+        val sanitized = if (seconds in SUPPORTED_CHECK_INTERVALS_SECONDS) {
+            seconds
+        } else {
+            DEFAULT_AI_CHECK_INTERVAL_SECONDS
+        }
+        context.userPreferencesDataStore.edit { prefs ->
+            prefs[Keys.AI_CHECK_INTERVAL_SECONDS] = sanitized
+        }
+    }
+
     companion object {
+        const val DEFAULT_AI_CHECK_INTERVAL_SECONDS = 15
+        val SUPPORTED_CHECK_INTERVALS_SECONDS: List<Int> = listOf(10, 15, 20, 30)
+
         val DEFAULT_BLOCKED_PACKAGES: Set<String> = setOf(
             "com.instagram.android",
             "com.zhiliaoapp.musically",
